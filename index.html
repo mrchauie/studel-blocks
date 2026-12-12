@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Strudel Blocks — Visual Live-Coding Studio</title>
+
+  <!-- Zero-install CDN scripts: Google Blockly + @strudel/web -->
+  <script src="https://unpkg.com/blockly/blockly.min.js"></script>
+  <script src="https://unpkg.com/@strudel/web@1.4.0"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: #18181b;
+      border-bottom: 1px solid #27272a;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.2px;
+      margin-right: 6px;
+      color: #fafafa;
+    }
+
+    button, select {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      padding: 7px 13px;
+      cursor: pointer;
+    }
+
+    #playBtn {
+      background: #22c55e;
+      color: #052e16;
+      font-weight: 700;
+    }
+    #playBtn:hover { background: #16a34a; color: #fff; }
+
+    #stopBtn {
+      background: #ef4444;
+      color: #fff;
+      font-weight: 700;
+    }
+    #stopBtn:hover { background: #dc2626; }
+
+    #copyBtn {
+      background: #27272a;
+      color: #e4e4e7;
+      border-color: #3f3f46;
+    }
+    #copyBtn:hover { background: #3f3f46; }
+
+    #presetSelect {
+      background: #27272a;
+      color: #f4f4f5;
+      border-color: #3f3f46;
+    }
+
+    #status {
+      margin-left: auto;
+      font-size: 12px;
+      color: #a1a1aa;
+    }
+
+    main {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+
+    #blocklyContainer {
+      flex: 2;
+      position: relative;
+      min-width: 0;
+      height: 100%;
+    }
+
+    #blocklyDiv {
+      position: absolute;
+      inset: 0;
+    }
+
+    aside {
+      flex: 1;
+      min-width: 280px;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      background: #09090b;
+      border-left: 1px solid #27272a;
+    }
+
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      background: #18181b;
+      border-bottom: 1px solid #27272a;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.6px;
+      color: #a1a1aa;
+      text-transform: uppercase;
+    }
+
+    #editBadge {
+      color: #facc15;
+      font-weight: 500;
+      text-transform: none;
+      display: none;
+    }
+
+    #codeEditor {
+      flex: 1;
+      width: 100%;
+      padding: 14px;
+      background: #09090b;
+      color: #86efac;
+      border: none;
+      outline: none;
+      resize: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.55;
+    }
+
+    .code-footer {
+      padding: 8px 12px;
+      border-top: 1px solid #27272a;
+      font-size: 11px;
+      color: #71717a;
+      display: flex;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <span class="brand">Strudel Blocks</span>
+      <button id="playBtn" title="Play / Update (Ctrl+Enter)">▶ Play</button>
+      <button id="stopBtn" title="Stop audio (Esc)">■ Stop</button>
+
+      <select id="presetSelect" aria-label="Song presets">
+        <option value="lofi">Preset: Lo-Fi Beat</option>
+        <option value="acid">Preset: House / Acid</option>
+        <option value="ambient">Preset: Dreamy Chords</option>
+        <option value="empty">Preset: Blank Canvas</option>
+      </select>
+
+      <button id="copyBtn">Copy Code</button>
+      <span id="status">Ready — press Play to start audio</span>
+    </header>
+
+    <main>
+      <section id="blocklyContainer">
+        <div id="blocklyDiv"></div>
+      </section>
+
+      <aside>
+        <div class="code-header">
+          <span>Strudel Code (Live Editable)</span>
+          <span id="editBadge">Manual edit — press Play</span>
+        </div>
+        <textarea id="codeEditor" spellcheck="false"></textarea>
+        <div class="code-footer">
+          <span>Shortcuts: Ctrl/Cmd + Enter to Play · Esc to Stop</span>
+          <span>Powered by Strudel (AGPL-3.0)</span>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. CUSTOM BLOCK DEFINITIONS
+    // =========================================================
+    Blockly.defineBlocksWithJsonArray([
+      {
+        type: 'strudel_tempo',
+        message0: 'Tempo %1 BPM',
+        args0: [{ type: 'field_number', name: 'BPM', value: 120, min: 40, max: 240 }],
+        colour: 20,
+        tooltip: 'Set global tempo in Beats Per Minute (BPM)'
+      },
+      {
+        type: 'strudel_drums',
+        message0: 'Drums %1',
+        args0: [{ type: 'field_input', name: 'PATTERN', text: 'bd sd [~ bd] sd' }],
+        nextStatement: 'FX',
+        colour: 210,
+        tooltip: 'Play a Strudel drum/sample mini-notation pattern (e.g. bd, sd, hh, cp)'
+      },
+      {
+        type: 'strudel_synth',
+        message0: 'Notes %1 using %2',
+        args0: [
+          { type: 'field_input', name: 'NOTES', text: 'c3 eb3 g3 bb3' },
+          {
+            type: 'field_dropdown',
+            name: 'WAVE',
+            options: [
+              ['Sawtooth', 'sawtooth'],
+              ['Triangle', 'triangle'],
+              ['Square', 'square'],
+              ['Sine', 'sine'],
+              ['Piano', 'piano']
+            ]
+          }
+        ],
+        nextStatement: 'FX',
+        colour: 270,
+        tooltip: 'Play a melodic pattern with a built-in synth or instrument'
+      },
+      {
+        type: 'strudel_fx_lpf',
+        message0: 'Low-pass filter %1 Hz',
+        args0: [{ type: 'field_number', name: 'FREQ', value: 1200, min: 100, max: 12000 }],
+        previousStatement: 'FX',
+        nextStatement: 'FX',
+        colour: 160,
+        tooltip: 'Soften bright frequencies above this cutoff'
+      },
+      {
+        type: 'strudel_fx_room',
+        message0: 'Reverb %1',
+        args0: [{ type: 'field_number', name: 'AMOUNT', value: 0.5, min: 0, max: 1, precision: 0.1 }],
+        previousStatement: 'FX',
+        nextStatement: 'FX',
+        colour: 160,
+        tooltip: 'Add room reverb (0 to 1)'
+      },
+      {
+        type: 'strudel_fx_gain',
+        message0: 'Volume %1',
+        args0: [{ type: 'field_number', name: 'GAIN', value: 0.8, min: 0, max: 1.5, precision: 0.1 }],
+        previousStatement: 'FX',
+        nextStatement: 'FX',
+        colour: 160,
+        tooltip: 'Adjust track volume'
+      },
+      {
+        type: 'strudel_fx_speed',
+        message0: '%1 by %2 x',
+        args0: [
+          {
+            type: 'field_dropdown',
+            name: 'DIR',
+            options: [
+              ['Speed up', 'fast'],
+              ['Slow down', 'slow']
+            ]
+          },
+          { type: 'field_number', name: 'FACTOR', value: 2, min: 0.25, max: 8, precision: 0.25 }
+        ],
+        previousStatement: 'FX',
+        nextStatement: 'FX',
+        colour: 45,
+        tooltip: 'Speed up or slow down this track'
+      }
+    ]);
+
+    // =========================================================
+    // 2. STRUDEL CODE GENERATOR
+    // =========================================================
+    const strudelGenerator = new Blockly.Generator('Strudel');
+
+    // Chain connected FX blocks via dot-notation (.lpf().room()...)
+    strudelGenerator.scrub_ = function (block, code, thisOnly) {
+      const nextBlock = block.nextConnection && block.nextConnection.targetBlock();
+      if (nextBlock && !thisOnly) {
+        return code + strudelGenerator.blockToCode(nextBlock);
+      }
+      return code;
+    };
+
+    strudelGenerator.forBlock['strudel_tempo'] = (block) => {
+      return `setcpm(${block.getFieldValue('BPM')}/4)`;
+    };
+
+    strudelGenerator.forBlock['strudel_drums'] = (block) => {
+      const pattern = block.getFieldValue('PATTERN').replace(/"/g, '\\"');
+      return `s("${pattern}")`;
+    };
+
+    strudelGenerator.forBlock['strudel_synth'] = (block) => {
+      const notes = block.getFieldValue('NOTES').replace(/"/g, '\\"');
+      const wave = block.getFieldValue('WAVE');
+      return `note("${notes}").s("${wave}")`;
+    };
+
+    strudelGenerator.forBlock['strudel_fx_lpf'] = (block) => `.lpf(${block.getFieldValue('FREQ')})`;
+    strudelGenerator.forBlock['strudel_fx_room'] = (block) => `.room(${block.getFieldValue('AMOUNT')})`;
+    strudelGenerator.forBlock['strudel_fx_gain'] = (block) => `.gain(${block.getFieldValue('GAIN')})`;
+    strudelGenerator.forBlock['strudel_fx_speed'] = (block) =>
+      `.${block.getFieldValue('DIR')}(${block.getFieldValue('FACTOR')})`;
+
+    function generateStrudelCode(ws) {
+      const topBlocks = ws.getTopBlocks(true);
+      let tempoLine = '';
+      const layers = [];
+
+      for (const block of topBlocks) {
+        if (!block.isEnabled()) continue;
+        const code = strudelGenerator.blockToCode(block);
+        if (!code) continue;
+
+        if (block.type === 'strudel_tempo') {
+          tempoLine = code;
+        } else if (block.type === 'strudel_drums' || block.type === 'strudel_synth') {
+          layers.push(`  ${code}`);
+        }
+      }
+
+      if (layers.length === 0) {
+        return '// Drag a Drums or Notes block onto the canvas!';
+      }
+
+      const body = layers.length === 1 ? layers[0].trim() : `stack(\n${layers.join(',\n')}\n)`;
+      return tempoLine ? `${tempoLine}\n\n${body}` : body;
+    }
+
+    // =========================================================
+    // 3. TOOLBOX & STARTER PRESETS
+    // =========================================================
+    const TOOLBOX = {
+      kind: 'categoryToolbox',
+      contents: [
+        {
+          kind: 'category',
+          name: 'Sounds',
+          colour: 210,
+          contents: [
+            { kind: 'block', type: 'strudel_drums' },
+            { kind: 'block', type: 'strudel_synth' }
+          ]
+        },
+        {
+          kind: 'category',
+          name: 'Effects',
+          colour: 160,
+          contents: [
+            { kind: 'block', type: 'strudel_fx_lpf' },
+            { kind: 'block', type: 'strudel_fx_room' },
+            { kind: 'block', type: 'strudel_fx_gain' }
+          ]
+        },
+        {
+          kind: 'category',
+          name: 'Timing',
+          colour: 45,
+          contents: [
+            { kind: 'block', type: 'strudel_tempo' },
+            { kind: 'block', type: 'strudel_fx_speed' }
+          ]
+        }
+      ]
+    };
+
+    const PRESETS = {
+      lofi: {
+        blocks: {
+          languageVersion: 0,
+          blocks: [
+            { type: 'strudel_tempo', x: 30, y: 20, fields: { BPM: 85 } },
+            {
+              type: 'strudel_drums',
+              x: 30,
+              y: 85,
+              fields: { PATTERN: 'bd [~ hh] sd hh' },
+              next: { block: { type: 'strudel_fx_room', fields: { AMOUNT: 0.3 } } }
+            },
+            {
+              type: 'strudel_synth',
+              x: 30,
+              y: 200,
+              fields: { NOTES: '<[c3,e3,g3,b3] [a2,c3,e3,g3]>', WAVE: 'triangle' },
+              next: {
+                block: {
+                  type: 'strudel_fx_lpf',
+                  fields: { FREQ: 900 },
+                  next: { block: { type: 'strudel_fx_room', fields: { AMOUNT: 0.6 } } }
+                }
+              }
+            }
+          ]
+        }
+      },
+      acid: {
+        blocks: {
+          languageVersion: 0,
+          blocks: [
+            { type: 'strudel_tempo', x: 30, y: 20, fields: { BPM: 126 } },
+            {
+              type: 'strudel_drums',
+              x: 30,
+              y: 85,
+              fields: { PATTERN: 'bd*4, ~ cp ~ cp, hh*8' }
+            },
+            {
+              type: 'strudel_synth',
+              x: 30,
+              y: 170,
+              fields: { NOTES: 'c2 c2 eb2 g2 c2 f2 eb2 bb1', WAVE: 'sawtooth' },
+              next: {
+                block: {
+                  type: 'strudel_fx_lpf',
+                  fields: { FREQ: 1400 },
+                  next: { block: { type: 'strudel_fx_gain', fields: { GAIN: 0.6 } } }
+                }
+              }
+            }
+          ]
+        }
+      },
+      ambient: {
+        blocks: {
+          languageVersion: 0,
+          blocks: [
+            { type: 'strudel_tempo', x: 30, y: 20, fields: { BPM: 72 } },
+            {
+              type: 'strudel_synth',
+              x: 30,
+              y: 85,
+              fields: { NOTES: 'c4 e4 g4 b4 d5 b4 g4 e4', WAVE: 'sine' },
+              next: {
+                block: {
+                  type: 'strudel_fx_speed',
+                  fields: { DIR: 'slow', FACTOR: 2 },
+                  next: { block: { type: 'strudel_fx_room', fields: { AMOUNT: 0.9 } } }
+                }
+              }
+            },
+            {
+              type: 'strudel_synth',
+              x: 30,
+              y: 230,
+              fields: { NOTES: '<c2 g2 a2 f2>', WAVE: 'triangle' },
+              next: { block: { type: 'strudel_fx_lpf', fields: { FREQ: 600 } } }
+            }
+          ]
+        }
+      },
+      empty: {
+        blocks: { languageVersion: 0, blocks: [] }
+      }
+    };
+
+    // =========================================================
+    // 4. WORKSPACE INIT & AUDIO ENGINE WIRING
+    // =========================================================
+    const statusEl = document.getElementById('status');
+    const codeEditor = document.getElementById('codeEditor');
+    const editBadge = document.getElementById('editBadge');
+    const presetSelect = document.getElementById('presetSelect');
+
+    const darkTheme = Blockly.Theme.defineTheme('strudelDark', {
+      base: Blockly.Themes.Classic,
+      componentStyles: {
+        workspaceBackgroundColour: '#111114',
+        toolboxBackgroundColour: '#18181b',
+        toolboxForegroundColour: '#e4e4e7',
+        flyoutBackgroundColour: '#202024',
+        flyoutForegroundColour: '#e4e4e7',
+        flyoutOpacity: 0.95,
+        scrollbarColour: '#3f3f46',
+        insertionMarkerColour: '#22c55e',
+        insertionMarkerOpacity: 0.4
+      }
+    });
+
+    const workspace = Blockly.inject('blocklyDiv', {
+      toolbox: TOOLBOX,
+      theme: darkTheme,
+      grid: { spacing: 20, length: 3, colour: '#27272a', snap: true },
+      trashcan: true,
+      zoom: { controls: true, wheel: true }
+    });
+
+    let strudelReady = false;
+    let isPlaying = false;
+
+    async function ensureStrudel() {
+      if (strudelReady) return;
+      statusEl.textContent = 'Loading Web Audio & drum samples...';
+      await initStrudel({
+        prebake: () => samples('github:tidalcycles/dirt-samples')
+      });
+      strudelReady = true;
+    }
+
+    async function runCode(code) {
+      try {
+        await ensureStrudel();
+        await evaluate(code);
+        isPlaying = true;
+        editBadge.style.display = 'none';
+        statusEl.textContent = 'Playing';
+      } catch (err) {
+        statusEl.textContent = `Error: ${err.message}`;
+      }
+    }
+
+    function stopAudio() {
+      if (typeof hush === 'function') hush();
+      isPlaying = false;
+      statusEl.textContent = 'Stopped';
+    }
+
+    function syncFromBlocks() {
+      const code = generateStrudelCode(workspace);
+      codeEditor.value = code;
+      editBadge.style.display = 'none';
+      if (isPlaying && strudelReady) {
+        evaluate(code).catch((err) => {
+          statusEl.textContent = `Error: ${err.message}`;
+        });
+      }
+    }
+
+    workspace.addChangeListener((event) => {
+      if (event.isUiEvent) return;
+      syncFromBlocks();
+    });
+
+    codeEditor.addEventListener('input', () => {
+      editBadge.style.display = 'inline';
+    });
+
+    document.getElementById('playBtn').addEventListener('click', () => runCode(codeEditor.value));
+    document.getElementById('stopBtn').addEventListener('click', stopAudio);
+
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      await navigator.clipboard.writeText(codeEditor.value);
+      statusEl.textContent = 'Strudel code copied to clipboard!';
+    });
+
+    presetSelect.addEventListener('change', (e) => {
+      const key = e.target.value;
+      workspace.clear();
+      Blockly.serialization.workspaces.load(PRESETS[key], workspace);
+      syncFromBlocks();
+      statusEl.textContent = `Loaded preset: ${e.target.options[e.target.selectedIndex].text}`;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runCode(codeEditor.value);
+      } else if (e.key === 'Escape') {
+        stopAudio();
+      }
+    });
+
+    window.addEventListener('resize', () => Blockly.svgResize(workspace));
+
+    // Load default preset on startup
+    Blockly.serialization.workspaces.load(PRESETS.lofi, workspace);
+    syncFromBlocks();
+  </script>
+</body>
+</html>
